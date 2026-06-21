@@ -3,6 +3,7 @@ import asyncio
 import json
 import warnings
 
+from hf_mem._print import _format_short_number
 from hf_mem.gguf.print import print_gguf_files_report, print_gguf_report
 from hf_mem.gguf.types import GGUFDtype
 from hf_mem.run import Result, arun
@@ -10,6 +11,15 @@ from hf_mem.safetensors.kv_cache import KV_CACHE_DTYPE_CHOICES
 from hf_mem.safetensors.print import print_safetensors_report
 
 VALID_KV_CACHE_DTYPES = set(KV_CACHE_DTYPE_CHOICES) | set(GGUFDtype.__members__.keys())
+
+
+def _print_param_count(result: Result) -> None:
+    pc = result.param_count
+    if isinstance(pc, dict):
+        for fn, count in pc.items():
+            print(f"{fn}: {_format_short_number(count)} ({count:,})")
+    elif pc is not None:
+        print(f"{_format_short_number(pc)} ({pc:,})")
 
 
 def _print_result(result: Result) -> None:
@@ -111,6 +121,11 @@ def main() -> None:
         action="store_true",
         help="Include per-component dtype and parameter breakdowns in JSON output (`--json-output` only).",
     )
+    parser.add_argument(
+        "--parameters",
+        action="store_true",
+        help="Output total parameter count of the model instead of memory estimates. Combine with `--json-output` for machine-readable output.",
+    )
     args = parser.parse_args()
 
     if args.experimental:
@@ -142,7 +157,12 @@ def main() -> None:
         )
     )
 
-    if args.json_output:
+    if args.parameters:
+        if args.json_output:
+            print(json.dumps(result.to_params_json()))
+        else:
+            _print_param_count(result)
+    elif args.json_output:
         print(json.dumps(result.to_json()))
     else:
         _print_result(result)

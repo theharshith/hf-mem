@@ -54,6 +54,23 @@ class Result:
     kv_cache_metadata: KvCache | None = field(default=None, repr=False)
     moe_metadata: MoEMetadata | None = field(default=None, repr=False)
 
+    @property
+    def param_count(self) -> "Union[int, Dict[str, int], None]":
+        if self.safetensors is not None:
+            return self.safetensors.param_count
+        if self.gguf_files is not None:
+            if self.filename is not None:
+                return self.gguf_files[self.filename].param_count
+            return {fn: m.param_count for fn, m in self.gguf_files.items()}
+        return None
+
+    def to_params_json(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {"model_id": self.model_id}
+        if self.filename is not None:
+            out["filename"] = self.filename
+        out["param_count"] = self.param_count
+        return out
+
     def _component_to_json(self, component: Any) -> Dict[str, Any]:
         out = {
             "bytes": component.bytes_count,
@@ -569,6 +586,38 @@ async def arun(
         safetensors=metadata,
         kv_cache_metadata=kv_cache_cls,
         moe_metadata=moe_metadata,
+    )
+
+
+async def aparam_count(
+    model_id: str,
+    revision: str = "main",
+    hf_token: str | None = None,
+    gguf_file: str | None = None,
+) -> "Union[int, Dict[str, int]]":
+    result = await arun(model_id=model_id, revision=revision, hf_token=hf_token, gguf_file=gguf_file)
+    pc = result.param_count
+    if pc is None:
+        raise RuntimeError(f"Could not determine parameter count for {model_id}")
+    return pc
+
+
+def param_count(
+    model_id: str,
+    revision: str = "main",
+    hf_token: str | None = None,
+    gguf_file: str | None = None,
+) -> "Union[int, Dict[str, int]]":
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(
+            aparam_count(model_id=model_id, revision=revision, hf_token=hf_token, gguf_file=gguf_file)
+        )
+
+    raise RuntimeError(
+        "`hf_mem.param_count(...)` is synchronous and cannot be used from an active event loop. "
+        "Use `await hf_mem.run.aparam_count(...)` instead."
     )
 
 
